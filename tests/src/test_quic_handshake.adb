@@ -106,6 +106,42 @@ package body Test_QUIC_Handshake is
       Ada.Text_IO.Put_Line ("=== Suite: X25519 (RFC 7748) & Full QUIC v1 + TLS 1.3 Handshake ===");
 
       --  1. RFC 7748 Section 6.1 X25519 official test vectors
+      Check ("TLS 1.3 version offer accepts known version alongside unknown versions",
+             Offers_TLS13 ([6, 16#AB#, 16#CD#, 3, 4, 3, 3]));
+      Check ("TLS 1.3 version offer rejects a TLS 1.2-only list",
+             not Offers_TLS13 ([2, 3, 3]));
+      Check ("TLS 1.3 version offer rejects an odd-sized version vector",
+             not Offers_TLS13 ([3, 3, 4, 0]));
+      Check ("TLS 1.3 version offer rejects an inconsistent vector length",
+             not Offers_TLS13 ([4, 3, 4]));
+      declare
+         Hello    : Datagram_Buffer := [others => 0];
+         Written  : Natural;
+         Used     : Natural;
+         Random   : Random_Bytes;
+         Peer_Key : X25519_Key;
+         Params   : Transport_Params;
+         St       : Status_Code;
+         Version_Field : Natural := 0;
+      begin
+         Encode_Client_Hello
+           (Cli_Rand, Alice_Pub, Default_Transport_Params, Hello, 1, Written, St);
+         if St = Ok and then Written >= 7 then
+            for Offset in 1 .. Written - 6 loop
+               if Hello (Offset .. Offset + 6) = Byte_Array'([0, 16#2B#, 0, 3, 2, 3, 4]) then
+                  Version_Field := Offset + 6;
+                  exit;
+               end if;
+            end loop;
+         end if;
+         Check ("ClientHello fixture contains an explicit TLS 1.3 offer", Version_Field /= 0);
+         if Version_Field /= 0 then
+            Hello (Version_Field) := 3;
+            Decode_Client_Hello (Hello, 1, Written, Random, Peer_Key, Params, Used, St);
+            Check ("RFC 8446 4.2.1: ClientHello decoder rejects a TLS 1.2-only offer",
+                   St = Invalid_Header and then Used = 0);
+         end if;
+      end;
       Check ("RFC 7748 6.1: Alice X25519 public key exact match", Alice_Pub = Exp_Alice_Pub);
       Check ("RFC 7748 6.1: Bob X25519 public key exact match",   Bob_Pub = Exp_Bob_Pub);
       Check ("RFC 7748 6.1: Alice*Bob shared secret exact match", Shared_AB = Exp_Shared);
@@ -203,6 +239,31 @@ package body Test_QUIC_Handshake is
       Server_Process_Client_Handshake (Srv_Conn, Srv_HS, Client_EP, Cli_HS_Pkt, Status);
       Check ("Step 5: Server verifies Client Finished -> QUIC_Established",
              Status = Ok and then Srv_Conn.State = QUIC_Established);
+
+      declare
+         Path_Conn : QUIC_Connection := Srv_Conn;
+         Packet    : Datagram;
+         Path_St   : Status_Code;
+         Challenge : constant Challenge_Bytes := [others => 42];
+      begin
+         Send_App_Control
+           (Path_Conn, Include_Ack => False, Include_Path_Resp => False,
+            Challenge_Data => Challenge, Include_Path_Chal => True,
+            Out_Challenge => Challenge, Out_Packet => Packet, Status => Path_St);
+         Check ("RFC 9000 8.2.1: path challenge is padded to 1200 bytes",
+                Path_St = Ok and then Packet.Length = Min_QUIC_Initial_Size);
+         Send_App_Control
+           (Path_Conn, Include_Ack => False, Include_Path_Resp => True,
+            Challenge_Data => Challenge, Out_Packet => Packet, Status => Path_St);
+         Check ("RFC 9000 8.2.2: path response is padded to 1200 bytes",
+                Path_St = Ok and then Packet.Length = Min_QUIC_Initial_Size);
+         Send_App_Control
+           (Path_Conn, Include_Ack => False, Include_Path_Resp => True,
+            Challenge_Data => Challenge, Out_Packet => Packet, Status => Path_St,
+            Pad_Path_Validation => False);
+         Check ("RFC 9000 8.2.2: path response can stay short if the path budget forbids padding",
+                Path_St = Ok and then Packet.Length < Min_QUIC_Initial_Size);
+      end;
 
       --  3. CID-routed Connection_Table + IPv4->IPv6 connection migration with 1-RTT STREAM
       Init_Table (Table);

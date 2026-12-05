@@ -961,7 +961,8 @@ package Sparquic.Connection is
       Include_Max_Data      : Boolean := False;
       Out_Packet            : out Datagram;
       Status                : out Status_Code;
-      Include_Done          : Boolean := False)
+      Include_Done          : Boolean := False;
+      Pad_Path_Validation   : Boolean := True)
    with
      Pre  => Conn.Active
        and then Conn.State = QUIC_Established
@@ -970,7 +971,10 @@ package Sparquic.Connection is
                  or else Include_Done),
      Post => Conn.Active
        and then Conn.State = QUIC_Established
-       and then Conn.Is_Server = Conn'Old.Is_Server;
+       and then Conn.Is_Server = Conn'Old.Is_Server
+       and then (if Pad_Path_Validation and then (Include_Path_Resp or else Include_Path_Chal)
+                   and then Status = Ok
+                 then Out_Packet.Length >= Min_QUIC_Initial_Size);
 
    --  Queue optional Prefix + Data into a stream in a single lookup/validation pass.
    procedure Queue_App_Stream_Prefixed

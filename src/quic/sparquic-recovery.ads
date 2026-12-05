@@ -264,6 +264,23 @@ package Sparquic.Recovery is
          (RTT.Smoothed_RTT_Ms + U64'Max (4 * RTT.RTT_Var_Ms, Granularity_Ms) + Max_Ack_Delay_Ms)
          * 2 ** Natural'Min (PTO_Count, 10);
 
+   --  RFC 9000 §10.1: use the smaller nonzero advertised timeout, with a
+   --  floor of three current PTOs. Zero from both endpoints disables it.
+   function Effective_Idle_Timeout_Ms
+     (Local_Ms : U64; Peer_Ms : U64; PTO_Ms : U64) return U64 is
+     (if Local_Ms = 0 and then Peer_Ms = 0 then 0
+      else U64'Max
+        ((if Local_Ms = 0 then Peer_Ms
+          elsif Peer_Ms = 0 then Local_Ms
+          else U64'Min (Local_Ms, Peer_Ms)),
+         (if PTO_Ms > U64'Last / 3 then U64'Last else 3 * PTO_Ms)))
+   with
+     Global => null,
+     Post => (Effective_Idle_Timeout_Ms'Result = 0) =
+               (Local_Ms = 0 and then Peer_Ms = 0)
+       and then (if Effective_Idle_Timeout_Ms'Result /= 0 and then PTO_Ms <= U64'Last / 3
+                 then Effective_Idle_Timeout_Ms'Result >= 3 * PTO_Ms);
+
    --  Record a newly sent non-stream packet in-flight (or DPLPMTUD MTU probe).
    procedure On_Packet_Sent
      (Ctx          : in out Recovery_Context;

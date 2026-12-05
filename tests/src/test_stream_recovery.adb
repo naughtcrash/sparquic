@@ -134,6 +134,15 @@ package body Test_Stream_Recovery is
    begin
       Ada.Text_IO.Put_Line ("=== Suite: Sparquic.Recovery (RFC 9002 RTT & Loss) ===");
 
+      Check ("RFC 9000 10.1: select the smaller nonzero idle timeout",
+             Effective_Idle_Timeout_Ms (8_000, 5_000, 250) = 5_000);
+      Check ("RFC 9000 10.1: enforce an idle timeout of at least three PTOs",
+             Effective_Idle_Timeout_Ms (100, 0, 750) = 2_250);
+      Check ("RFC 9000 10.1: both zero idle values disable expiration",
+             Effective_Idle_Timeout_Ms (0, 0, 750) = 0);
+      Check ("RFC 9000 10.1: saturate an unrepresentable three-PTO floor",
+             Effective_Idle_Timeout_Ms (1, 0, U64'Last) = U64'Last);
+
       Init (Ctx);
       Check ("Init sets RFC 9002 initial_rtt = 333ms and Bytes_In_Flight = 0",
              Ctx.RTT.Smoothed_RTT_Ms = 333 and then Ctx.Bytes_In_Flight = 0);

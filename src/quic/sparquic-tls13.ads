@@ -1023,6 +1023,17 @@ package Sparquic.TLS13 is
 
    --  Extended ClientHello decoder supporting X25519/secp256r1 key_shares, SNI (0x0000),
    --  OCSP status_request (0x0005), Ed25519/P-256/RSA-PSS signature algorithms, and HRR.
+   --  RFC 8446 §4.2.1: the ClientHello version vector contains 16-bit values.
+   function Offers_TLS13 (Versions : Byte_Array) return Boolean is
+     (Versions'Length in 3 .. 255
+      and then Versions'Length mod 2 = 1
+      and then Natural (Versions (Versions'First)) = Versions'Length - 1
+      and then
+        (for some I in 0 .. (Versions'Length - 3) / 2 =>
+           Versions (Versions'First + 2 * I + 1) = 3
+           and then Versions (Versions'First + 2 * I + 2) = 4))
+   with Global => null;
+
    procedure Decode_Client_Hello_KEX
      (Buf              : Byte_Array;
       Offset           : Positive;

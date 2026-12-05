@@ -2058,7 +2058,8 @@ is
      Pre    => Cfg.TLS_Cfg.Cert_Len > 0
        and then Cfg.TLS_Cfg.Cert_Len <= App_Max_Cert_Size
        and then Is_Valid_Server_Config (Cfg.App_Cfg)
-       and then Cur.Length >= 10
+       and then Wire.Length >= Min_QUIC_Initial_Size
+          and then Cur.Length >= 10
        and then Is_Valid_Shard (S)
        and then (if Has_Next then Next_Start <= Cur.Length),
      Post   => Is_Valid_Shard (S)
@@ -2213,6 +2214,7 @@ is
         Pre  => Cfg.TLS_Cfg.Cert_Len > 0
           and then Cfg.TLS_Cfg.Cert_Len <= App_Max_Cert_Size
           and then Is_Valid_Server_Config (Cfg.App_Cfg)
+          and then Wire.Length >= Min_QUIC_Initial_Size
           and then Cur.Length >= 10
           and then Is_Valid_Shard (S),
         Post => Is_Valid_Shard (S)
@@ -3284,7 +3286,9 @@ is
                                  Out_Challenge     => New_Chal,
                                  Include_Max_Data  => S.Rx_Events.Need_Max_Data,
                                  Out_Packet        => Out_App,
-                                 Status            => St);
+                                 Status            => St,
+                                 Pad_Path_Validation =>
+                                   Can_Send_To_Peer (Conns (Idx), From_Peer, Min_QUIC_Initial_Size));
                               if St = Ok and then Out_App.Length > 0 then
                                  Enqueue_Checked
                                    (Conns (Idx), S.TX_Q, S.Pending_TX, S.Metrics,
@@ -3345,7 +3349,11 @@ is
             end if;
 
             if LH.Packet_Type = Initial then
-               Process_Initial_Packet (Cur, Count_ECN, LH, LH_Cons, Has_Next, Next_Start);
+               --  RFC 9000 §14.1 applies to the original UDP datagram, including
+               --  when Cur is a slice taken while processing coalesced packets.
+               if Wire.Length >= Min_QUIC_Initial_Size then
+                  Process_Initial_Packet (Cur, Count_ECN, LH, LH_Cons, Has_Next, Next_Start);
+               end if;
             elsif LH.Packet_Type = Zero_RTT then
                Process_Zero_RTT_Packet (Cur, Count_ECN, LH, Has_Next, Next_Start);
             elsif LH.Packet_Type = Handshake then
@@ -3586,6 +3594,28 @@ is
       Sync_Shard_Metrics (S);
    end Flush_Dirty;
 
+   function Idle_Expired
+     (Conn : QUIC_Connection; Now_Ms, Configured_Ms : U64) return Boolean
+   is
+      RTT : constant Recovery.RTT_State :=
+        (Conn.Rec.RTT with delta
+         Smoothed_RTT_Ms => U64'Min (Conn.Rec.RTT.Smoothed_RTT_Ms, Max_RTT_Ms),
+         RTT_Var_Ms      => U64'Min (Conn.Rec.RTT.RTT_Var_Ms, Max_RTT_Ms));
+      Established : constant Boolean := Conn.State = QUIC_Established;
+      Negotiated  : constant Boolean := Established or else Conn.State = QUIC_Handshake;
+      Current_PTO : constant U64 := Recovery.Compute_PTO_Ms
+        (RTT, (if Established then U64'Min (Conn.Peer_Params.Max_Ack_Delay_Ms, Max_RTT_Ms)
+               else 0), Conn.Rec.PTO_Count);
+      Idle_Limit  : constant U64 := Recovery.Effective_Idle_Timeout_Ms
+        ((if Negotiated then Conn.Local_Params.Max_Idle_Timeout else Configured_Ms),
+         (if Negotiated then Conn.Peer_Params.Max_Idle_Timeout else 0),
+         Current_PTO);
+   begin
+      return Idle_Limit /= 0
+        and then Now_Ms >= Conn.Last_Activity_Ms
+        and then Now_Ms - Conn.Last_Activity_Ms >= Idle_Limit;
+   end Idle_Expired;
+
    procedure Tick_Connections
      (S       : in out Shard_State;
       Conns   : in out Conn_Array;
@@ -3619,9 +3649,7 @@ is
                   Release_Conn_Slot (S, Conns, I);
                end if;
 
-            elsif Cur_Ms >= Conns (I).Last_Activity_Ms
-              and then Cur_Ms - Conns (I).Last_Activity_Ms >= App_Cfg.Idle_Timeout_Ms
-            then
+            elsif Idle_Expired (Conns (I), Cur_Ms, App_Cfg.Idle_Timeout_Ms) then
                Release_Conn_Slot (S, Conns, I);
 
             elsif Conns (I).State = QUIC_Handshake

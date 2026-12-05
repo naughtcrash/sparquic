@@ -5796,9 +5796,14 @@ package body Sparquic.Connection is
       Include_Max_Data  : Boolean := False;
       Out_Packet        : out Datagram;
       Status            : out Status_Code;
-      Include_Done      : Boolean := False)
+      Include_Done      : Boolean := False;
+      Pad_Path_Validation : Boolean := True)
    is
       Frame_Buf : Datagram_Buffer := [others => 0];
+      Pad_Path  : constant Boolean :=
+        Pad_Path_Validation and then (Include_Path_Resp or else Include_Path_Chal);
+      Overhead  : constant Positive :=
+        1 + Conn.Remote_CID.Length + 2 + Sparquic.AES_GCM.Tag_Size;
       Pos       : Positive := 1;
       W         : Natural;
       St        : Status_Code;
@@ -5855,8 +5860,16 @@ package body Sparquic.Connection is
          return;
       end if;
 
+      --  The unused zero bytes in Frame_Buf encode QUIC PADDING frames.
+      if Pad_Path and then Pos - 1 + Overhead < Min_QUIC_Initial_Size then
+         Pos := Min_QUIC_Initial_Size - Overhead + 1;
+      end if;
       Send_Conn_Short_Packet
         (Conn, Frame_Buf (1 .. Pos - 1), Out_Packet, Status);
+      if Pad_Path and then Status = Ok and then Out_Packet.Length < Min_QUIC_Initial_Size then
+         Out_Packet := Empty_Datagram;
+         Status := Invalid_Length;
+      end if;
    end Send_App_Control;
 
    procedure Queue_App_Stream_Prefixed

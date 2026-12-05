@@ -969,6 +969,7 @@ package body Sparquic.TLS13 is
       CS_Len     : Natural;
       Got_Cipher : Boolean := False;
       Saw_SigExt : Boolean := False;
+      TLS13_Offered : Boolean := False;
       Comp_Len   : Natural;
       Ext_Len    : Natural;
       Ext_End    : Natural;
@@ -1093,7 +1094,15 @@ package body Sparquic.TLS13 is
             return;
          end if;
 
-         if Ext_Type = Ext_Key_Share and then E_Len >= 6 then
+         if Ext_Type = Ext_Supported_Versions then
+            if TLS13_Offered or else E_Len < 3
+              or else not Offers_TLS13 (Buf (Pos .. Pos + E_Len - 1))
+            then
+               Status := Invalid_Header;
+               return;
+            end if;
+            TLS13_Offered := True;
+         elsif Ext_Type = Ext_Key_Share and then E_Len >= 6 then
             declare
                List_Len : constant Natural := Natural (Read_U16 (Buf, Pos));
                KPos     : Positive := Pos + 2;
@@ -1203,7 +1212,9 @@ package body Sparquic.TLS13 is
          Pos := Pos + E_Len;
       end loop;
 
-      if not Got_Key or else (Saw_SigExt and then not Supports_Ed25519 and then not Supports_P256) then
+      if not TLS13_Offered or else not Got_Key
+        or else (Saw_SigExt and then not Supports_Ed25519 and then not Supports_P256)
+      then
          Status := Invalid_Header;
          return;
       end if;
@@ -3045,6 +3056,7 @@ package body Sparquic.TLS13 is
       Grp_Has_X25  : Boolean := False;
       Grp_Has_P256 : Boolean := False;
       Saw_SigExt   : Boolean := False;
+      TLS13_Offered : Boolean := False;
       Saw_AES128   : Boolean := False;
       Saw_AES256   : Boolean := False;
       Saw_ChaCha   : Boolean := False;
@@ -3182,7 +3194,15 @@ package body Sparquic.TLS13 is
             return;
          end if;
 
-         if Ext_Type = Ext_Key_Share and then E_Len >= 6 then
+         if Ext_Type = Ext_Supported_Versions then
+            if TLS13_Offered or else E_Len < 3
+              or else not Offers_TLS13 (Buf (Pos .. Pos + E_Len - 1))
+            then
+               Status := Invalid_Header;
+               return;
+            end if;
+            TLS13_Offered := True;
+         elsif Ext_Type = Ext_Key_Share and then E_Len >= 6 then
             declare
                List_Len : constant Natural := Natural (Read_U16 (Buf, Pos));
                KPos     : Positive := Pos + 2;
@@ -3375,6 +3395,11 @@ package body Sparquic.TLS13 is
          exit when E_Len > Ext_End - Pos;
          Pos := Pos + E_Len;
       end loop;
+
+      if not TLS13_Offered then
+         Status := Invalid_Header;
+         return;
+      end if;
 
       if Saw_SigExt
         and then not Supports_Ed25519
