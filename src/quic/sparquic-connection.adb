@@ -4968,7 +4968,10 @@ package body Sparquic.Connection is
       Events    : in out App_Packet_Events;
       Key_Valid : out Boolean)
    with
-     Pre => Conn.Active and then Conn.State = QUIC_Established
+     Pre => Conn.Active and then Conn.State = QUIC_Established,
+     Post => Events.Stream_Count = Events.Stream_Count'Old
+       and then Events.Has_Datagram = Events.Has_Datagram'Old
+       and then Events.Need_Ack = Events.Need_Ack'Old
    is
    begin
       Key_Valid := True;

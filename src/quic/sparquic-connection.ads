@@ -911,7 +911,14 @@ package Sparquic.Connection is
      Post => Conn.Active
        and then Is_Valid_Pool (Pool)
        and then Conn.State = QUIC_Established
-       and then Conn.Is_Server = Conn'Old.Is_Server;
+       and then Conn.Is_Server = Conn'Old.Is_Server
+       and then (if Status /= Ok then
+                   Conn.Has_Recv_App_PN = Conn.Has_Recv_App_PN'Old
+                   and then Conn.Largest_App_PN = Conn.Largest_App_PN'Old
+                   and then Conn.Recv_App_PN_Window = Conn.Recv_App_PN_Window'Old
+                   and then Events.Stream_Count = 0
+                   and then not Events.Has_Datagram
+                   and then not Events.Need_Ack);
 
    --  Process any 1-RTT Short Header packet (64-bit PN replay filter, Key Update,
    --  RFC 9002 ACK recovery/cwnd, multi-frame STREAM/PING/PATH_CHALLENGE/PATH_RESPONSE).
@@ -930,7 +937,14 @@ package Sparquic.Connection is
      Post => Conn.Active
        and then Is_Valid_Pool (Pool)
        and then Conn.State = QUIC_Established
-       and then Conn.Is_Server = Conn'Old.Is_Server;
+       and then Conn.Is_Server = Conn'Old.Is_Server
+       and then (if Status /= Ok then
+                   Conn.Has_Recv_App_PN = Conn.Has_Recv_App_PN'Old
+                   and then Conn.Largest_App_PN = Conn.Largest_App_PN'Old
+                   and then Conn.Recv_App_PN_Window = Conn.Recv_App_PN_Window'Old
+                   and then Events.Stream_Count = 0
+                   and then not Events.Has_Datagram
+                   and then not Events.Need_Ack);
 
    --  Send a 1-RTT packet with contiguous-range ACK (optional) + STREAM frame.
    procedure Send_App_Ack_And_Stream
