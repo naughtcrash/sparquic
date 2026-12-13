@@ -182,12 +182,7 @@ jobs:
         run: |
           make test
           make release
-          ./bin/quic_server_main --workers 1 --dev-cert --port 4433 > srv_smoke.log 2>&1 &
-          SPID=$!
-          sleep 0.5
-          ./bin/quic_client_main --port 4433 --dev-cert --host localhost
-          kill -TERM "$SPID"
-          wait "$SPID"
+          bash tests/interop/run_smoke.sh
 
       - name: Setup MSYS2 UCRT64 GNAT 14 & OpenSSL 3 (Windows)
         if: ${{ matrix.is_windows }}
@@ -209,11 +204,15 @@ jobs:
           gprbuild -p -P sparquic.gpr -XTARGET_OS=windows
           make test TARGET_OS=windows
           make release TARGET_OS=windows
-          ./bin/quic_server_main.exe --workers 1 --dev-cert --port 4433 > srv_smoke.log 2>&1 &
-          SPID=$!
-          sleep 1
-          ./bin/quic_client_main.exe --port 4433 --dev-cert --host localhost
-          kill -TERM "$SPID" 2>/dev/null || taskkill //F //PID "$SPID" >/dev/null 2>&1 || true
+          bash tests/interop/run_smoke.sh .exe
+
+      - name: Preserve smoke server log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-server-${{ matrix.runner }}
+          path: srv_smoke.log
+          if-no-files-found: ignore
 
   # ===========================================================================
   # 3. Cross-Language Interop (quic-go + quinn), Fault Injection & Soak Gate

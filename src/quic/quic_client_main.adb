@@ -316,7 +316,9 @@ begin
    --  2. Receive & process Server Initial (ServerHello)
    Receive_From (From, In_Pkt, Timeout_Ms => 2000, Status => Status);
    if Status /= Ok or else From /= Server_Peer then
-      Ada.Text_IO.Put_Line ("Timeout/peer mismatch waiting for Server Initial");
+      Ada.Text_IO.Put_Line
+        ((if Status /= Ok then "Receive failed (" & Status_Code'Image (Status) & ")"
+          else "Unexpected peer") & " waiting for Server Initial");
       Set_Process_Failure;
       Close;
       return;
@@ -339,7 +341,9 @@ begin
       if Skip_St /= Ok or else Init_Bytes >= In_Pkt.Length then
          Receive_From (From, In_Pkt, Timeout_Ms => 2000, Status => Status);
          if Status /= Ok or else From /= Server_Peer then
-            Ada.Text_IO.Put_Line ("Timeout/peer mismatch waiting for Server Handshake");
+            Ada.Text_IO.Put_Line
+              ((if Status /= Ok then "Receive failed (" & Status_Code'Image (Status) & ")"
+                else "Unexpected peer") & " waiting for Server Handshake");
             Set_Process_Failure;
             Close;
             return;
@@ -400,7 +404,9 @@ begin
 
       Receive_From (From, In_Pkt, Timeout_Ms => 2000, Status => Status);
       if Status /= Ok or else From /= Server_Peer then
-         Ada.Text_IO.Put_Line ("Timeout/peer mismatch waiting for remaining Server Handshake");
+         Ada.Text_IO.Put_Line
+           ((if Status /= Ok then "Receive failed (" & Status_Code'Image (Status) & ")"
+             else "Unexpected peer") & " waiting for remaining Server Handshake");
          Set_Process_Failure;
          Close;
          return;
