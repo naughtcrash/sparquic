@@ -4206,4 +4206,25 @@ is
       Ok := True;
    end Reload_TLS_Certs;
 
+   procedure Reload_Policy (Cfg : in out Server_Shared_Config; Result : out Reload_Result) is
+      Candidate : Server_Shared_Config := Cfg;
+      Unused_Addr : IP_Address := Loopback_V4_Addr;
+      Unused_Bind, Unused_Port, Unused_Loaded, Valid : Boolean;
+   begin
+      Reload_TLS_Certs (Candidate.TLS_Cfg, Valid);
+      if not Valid then
+         Result := TLS_Rejected;
+         return;
+      end if;
+
+      --  Live reload never rebinds the listening socket.
+      Load_Server_App_Config (Candidate.App_Cfg, Unused_Addr, Unused_Bind, Unused_Port, Unused_Loaded, Valid);
+      if not Valid then
+         Result := Config_Rejected;
+         return;
+      end if;
+      Cfg := Candidate;
+      Result := Reloaded;
+   end Reload_Policy;
+
 end Sparquic.Server_Engine;

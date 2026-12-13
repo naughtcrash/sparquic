@@ -417,6 +417,42 @@ kill -TERM "$SERVER_PID"
 wait "$SERVER_PID"
 SERVER_PID=""
 
+# A valid replacement identity plus invalid properties must commit neither.
+# Repeat for the inline worker and the shared generation publisher.
+for workers in 1 4; do
+  cp "$SEC_TMP/ip_ok.pem" "$SEC_TMP/live.pem"
+  cp "$SEC_TMP/ip_ok.key" "$SEC_TMP/live.key"
+  printf 'max_connections=64\n' > "$SEC_TMP/live.properties"
+  log="$SEC_TMP/reload-$workers.log"
+  "$SERVER_BIN" --workers "$workers" --cert "$SEC_TMP/live.pem" --key "$SEC_TMP/live.key" \
+    --config "$SEC_TMP/live.properties" --port 4439 > "$log" 2>&1 &
+  SERVER_PID=$!
+  wait_for_reload_log() {
+    for _ in {1..100}; do
+      if grep -Fq "$1" "$log"; then return 0; fi
+      if ! kill -0 "$SERVER_PID" 2>/dev/null; then break; fi
+      sleep 0.05
+    done
+    cat "$log" >&2
+    return 1
+  }
+  wait_for_reload_log 'port 4439'
+  "$CLIENT_BIN" --port 4439 --ca "$SEC_TMP/root.pem"
+  cp "$SEC_TMP/other.pem" "$SEC_TMP/live.pem"
+  cp "$SEC_TMP/other.key" "$SEC_TMP/live.key"
+  printf 'max_connections=0\n' > "$SEC_TMP/live.properties"
+  kill -HUP "$SERVER_PID"
+  wait_for_reload_log 'FAILED config validation'
+  "$CLIENT_BIN" --port 4439 --ca "$SEC_TMP/root.pem"
+  printf 'max_connections=64\n' > "$SEC_TMP/live.properties"
+  kill -HUP "$SERVER_PID"
+  wait_for_reload_log 'atomic TLS certificate & config reload complete'
+  "$CLIENT_BIN" --port 4439 --ca "$SEC_TMP/root.pem" --host other.example
+  kill -TERM "$SERVER_PID"
+  wait "$SERVER_PID"
+  SERVER_PID=""
+done
+
 # 11d. Strict RFC 9114 HTTP/3 request-header validation + non-blocking FIFO static file defense
 mkdir -p "$SEC_TMP/www"
 printf 'HELLO_STATIC' > "$SEC_TMP/www/hello.txt"

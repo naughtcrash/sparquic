@@ -196,29 +196,17 @@ procedure QUIC_Server_Main is
          end if;
          declare
             Reload_Now : Boolean;
-            Tmp_Addr   : IP_Address := Bind_Addr;
-            Dummy_B    : Boolean;
-            Dummy_P    : Boolean;
-            Cfg_Loaded : Boolean;
-            Cfg_Ok     : Boolean;
-            TLS_Ok     : Boolean;
+            Result     : Reload_Result;
          begin
             Check_Reload_Requested (Reload_Now);
             if Reload_Now then
-               Reload_TLS_Certs (Local_Cfg.TLS_Cfg, TLS_Ok);
-               Load_Server_App_Config
-                 (Cfg       => Local_Cfg.App_Cfg,
-                  Bind_Addr => Tmp_Addr,
-                  Has_Bind  => Dummy_B,
-                  Has_Port  => Dummy_P,
-                  Loaded    => Cfg_Loaded,
-                  Ok        => Cfg_Ok);
-               if not TLS_Ok then
+               Reload_Policy (Local_Cfg, Result);
+               if Result = TLS_Rejected then
                   Ada.Text_IO.Put_Line
                     ("QUIC server: SIGHUP reload FAILED TLS/CA validation; kept previous active policy");
-               elsif Cfg_Loaded and then not Cfg_Ok then
+               elsif Result = Config_Rejected then
                   Ada.Text_IO.Put_Line
-                    ("QUIC server: SIGHUP atomic TLS certificate & config reload complete (config invalid; kept previous)");
+                    ("QUIC server: SIGHUP reload FAILED config validation; kept previous active policy");
                else
                   Ada.Text_IO.Put_Line
                     ("QUIC server: SIGHUP atomic TLS certificate & config reload complete");

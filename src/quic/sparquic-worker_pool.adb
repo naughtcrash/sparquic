@@ -1174,36 +1174,20 @@ is
          Check_Reload_Requested (Reload_Req);
          if Reload_Req then
             declare
-               Next_Cfg : Server_Shared_Config := Local_Cfg;
-               Tmp_Bind : IP_Address           := Loopback_V4_Addr;
-               Dummy_B  : Boolean;
-               Dummy_P  : Boolean;
-               Cfg_Load : Boolean;
-               Cfg_Ok   : Boolean;
-               TLS_Ok   : Boolean;
+               Result : Reload_Result;
             begin
-               Reload_TLS_Certs (Next_Cfg.TLS_Cfg, TLS_Ok);
-               Load_Server_App_Config
-                 (Cfg       => Next_Cfg.App_Cfg,
-                  Bind_Addr => Tmp_Bind,
-                  Has_Bind  => Dummy_B,
-                  Has_Port  => Dummy_P,
-                  Loaded    => Cfg_Load,
-                  Ok        => Cfg_Ok);
-               if not TLS_Ok then
+               Reload_Policy (Local_Cfg, Result);
+               if Result = TLS_Rejected then
                   Log_Server_Line
                     ("QUIC server: SIGHUP reload FAILED TLS/CA validation; kept previous active policy");
+               elsif Result = Config_Rejected then
+                  Log_Server_Line
+                    ("QUIC server: SIGHUP reload FAILED config validation; kept previous active policy");
                else
-                  Local_Cfg := Next_Cfg;
                   Shared_Config_Box.Publish (Local_Cfg);
                   Shared_Config_Box.Sync_Config (Local_Gen, Local_Cfg);
-                  if Cfg_Load and then not Cfg_Ok then
-                     Log_Server_Line
-                       ("QUIC server: SIGHUP atomic TLS certificate & config reload complete (config invalid; kept previous)");
-                  else
-                     Log_Server_Line
-                       ("QUIC server: SIGHUP atomic TLS certificate & config reload complete");
-                  end if;
+                  Log_Server_Line
+                    ("QUIC server: SIGHUP atomic TLS certificate & config reload complete");
                end if;
             end;
          end if;

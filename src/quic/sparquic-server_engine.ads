@@ -268,4 +268,20 @@ package Sparquic.Server_Engine is
      Post   => TLS_Cfg.Cert_Len in 1 .. App_Max_Cert_Size
        and then (if not Ok then TLS_Cfg = TLS_Cfg'Old);
 
+   type Reload_Result is (Reloaded, TLS_Rejected, Config_Rejected);
+
+   --  Reconfigure one complete generation, leaving per-process secrets intact.
+   procedure Reload_Policy (Cfg : in out Server_Shared_Config; Result : out Reload_Result)
+   with
+     Global => (In_Out => Network),
+     Pre    => Is_Valid_Server_Config (Cfg.App_Cfg)
+       and then Cfg.TLS_Cfg.Cert_Len in 1 .. App_Max_Cert_Size,
+     Post   => Is_Valid_Server_Config (Cfg.App_Cfg)
+       and then Cfg.TLS_Cfg.Cert_Len in 1 .. App_Max_Cert_Size
+       and then (if Result /= Reloaded then Cfg = Cfg'Old)
+       and then Cfg.Reset_Secret = Cfg.Reset_Secret'Old
+       and then Cfg.Retry_Secret = Cfg.Retry_Secret'Old
+       and then Cfg.Ticket_Key_0RTT = Cfg.Ticket_Key_0RTT'Old
+       and then Cfg.Force_Retry = Cfg.Force_Retry'Old;
+
 end Sparquic.Server_Engine;
