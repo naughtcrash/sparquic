@@ -1,4 +1,5 @@
 pragma SPARK_Mode (On);
+pragma Unevaluated_Use_Of_Old (Allow);
 
 with Sparquic.Types;           use Sparquic.Types;
 with Sparquic.VarInt;          use Sparquic.VarInt;
@@ -490,7 +491,12 @@ package Sparquic.Stream is
      Post => Is_Valid_Manager (M)
        and then Is_Valid_Pool (Pool)
        and then M.Streams (Idx).State /= Unused
-       and then Out_Len <= Max_Len;
+       and then Out_Len = Natural'Min (M.Streams (Idx).Recv_Contig'Old, Max_Len)
+       and then Out_Offset = U64'Min (M.Streams (Idx).Recv_Base'Old, Max_VarInt)
+       and then M.Streams (Idx).Recv_Base = M.Streams (Idx).Recv_Base'Old + U64 (Out_Len)
+       and then M.Streams (Idx).Recv_Offset + Out_Len = M.Streams (Idx).Recv_Offset'Old
+       and then Has_Data = (Out_Len > 0 or else Out_Fin)
+       and then (if Out_Fin then M.Streams (Idx).Fin_Delivered);
 
    --  Pop up to Out_Buf'Length contiguous in-order RX bytes from stream Idx and slide window.
    procedure Pop_Contiguous_Rx
@@ -512,7 +518,12 @@ package Sparquic.Stream is
      Post => Is_Valid_Manager (M)
        and then Is_Valid_Pool (Pool)
        and then M.Streams (Idx).State /= Unused
-       and then Out_Len <= Out_Buf'Length;
+       and then Out_Len = Natural'Min (M.Streams (Idx).Recv_Contig'Old, Out_Buf'Length)
+       and then Out_Offset = U64'Min (M.Streams (Idx).Recv_Base'Old, Max_VarInt)
+       and then M.Streams (Idx).Recv_Base = M.Streams (Idx).Recv_Base'Old + U64 (Out_Len)
+       and then M.Streams (Idx).Recv_Offset + Out_Len = M.Streams (Idx).Recv_Offset'Old
+       and then Has_Data = (Out_Len > 0 or else Out_Fin)
+       and then (if Out_Fin then M.Streams (Idx).Fin_Delivered);
 
    --  Queue a lost STREAM frame slice for priority retransmission on a brand-new PN.
    procedure Queue_Retransmit
