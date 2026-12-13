@@ -2,9 +2,9 @@ name = "sparquic"
 description = "Sparquic — SPARK-verified IPv4/IPv6 UDP, QUIC v1/v2, TLS 1.3 & HTTP/3 engine"
 version = "0.1.0"
 
-authors = ["sparquic"]
-maintainers = ["sparquic <dev@example.com>"]
-maintainers-logins = ["dev"]
+authors = ["sanjomo"]
+maintainers-logins = ["sanjomo"]
+website = "https://github.com/naughtcrash/sparquic"
 licenses = "MIT"
 
 executables = ["udp_server_main", "udp_client_main", "spark_self_test", "quic_server_main", "quic_client_main"]
