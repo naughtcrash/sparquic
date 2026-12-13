@@ -537,12 +537,14 @@ jobs:
             sudo sysctl -w net.core.rmem_max=8388608 net.core.wmem_max=8388608 net.core.rmem_default=2097152 >/dev/null 2>&1 || true
           fi
           make release
+          python3 tests/bench/test_report.py
           python3 tests/bench/run_quiche_vs_spark_bench.py \
             --ci \
             --json-out "bench_${{ matrix.os_label }}.json" \
             --markdown-out "bench_${{ matrix.os_label }}.md"
 
-      - name: Upload benchmark telemetry & winner scorecard
+      - name: Upload benchmark telemetry & per-metric comparisons
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: sparquic-vs-quiche-${{ matrix.os_label }}

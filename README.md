@@ -41,43 +41,19 @@ Only **2 thin 1-to-1 C/OS FFI wrapper bodies** in the entire Ada codebase use `S
 
 ---
 
-## Head-to-Head Benchmark: `Sparquic` vs. Cloudflare `quiche` (`v0.23.7`)
+## Head-to-head benchmark against Cloudflare quiche
 
-> **Result:** **`Sparquic` wins 21 out of 22 head-to-head matchups (`11 / 11` on 1 worker and `10 / 11` on 4 workers, with `0` errors across all runs)** against **Cloudflare `quiche` `v0.23.7` (`cargo build --release`)** while running `100% SPARK_Mode (On)` transport & Jorvik worker-pool concurrency with all Ada runtime safety checks enabled.
->
-> *This head-to-head benchmark runs automatically on every push and pull request in GitHub Actions (`Benchmark — Sparquic vs Cloudflare quiche`), publishing live tables and the winner scorecard to the GitHub Actions Job Summary.*
+CI archives raw paired trials and separate throughput, latency, CPU and memory comparisons.
+Use the one-worker runs to compare a single receiving socket per engine. Four-worker runs
+measure each server's native architecture. On Linux, Sparquic distributes packets in the
+kernel with SO_REUSEPORT. The quiche harness dispatches from one receiving socket.
 
-### 4-Worker Head-to-Head Scorecard (`10 / 11` Wins — Overall Winner: **Sparquic**)
-
-| Workload | `Sparquic` Rate | Cloudflare `quiche` Rate | Throughput Lead | `Sparquic` / `quiche` p50 | `Sparquic` / `quiche` p99 | `Sparquic` / `quiche` CPU (`µs/op`) | Active RSS (`MiB`) | Winner |
-|---|---:|---:|---:|---:|---:|---:|---:|---|
-| **W1** 3-Tier Handshake Churn | **4,902.0/s** | 4,138.3/s | **+18.5%** | **5,405.0** / 6,899.9 µs | 17,137.8 / 16,565.9 µs | **284.2** / 435.1 | **25.7** / 97.7 | **Sparquic** (`1.18x`) |
-| **W2a** 64B Stream Echo (12 streams) | **61,957.2/s** | 60,428.9/s | **+2.5%** | **174.8** / 180.4 µs | **401.4** / 410.6 µs | 29.02 / 28.38 | 19.5 / 8.6 | **Sparquic** (`1.03x`) |
-| **W2b** 64B Stream Echo (128 streams) | **85,202.9/s** | 72,131.3/s | **+18.1%** | **1,414.5** / 1,579.6 µs | **2,821.7** / 3,569.4 µs | **23.48** / 29.29 | 20.6 / 11.8 | **Sparquic** (`1.18x`) |
-| **W3a** 4 KiB Stream Echo (12 streams) | **24,589.2/s** (`192.4 MiB/s`) | 20,780.7/s (`162.6 MiB/s`) | **+18.3%** | **463.3** / 523.6 µs | **1,004.9** / 1,051.7 µs | **55.22** / 87.53 | 19.3 / 8.9 | **Sparquic** (`1.18x`) |
-| **W3b** 4 KiB Stream Echo (128 streams) | **27,097.7/s** (`212.0 MiB/s`) | 22,272.9/s (`174.2 MiB/s`) | **+21.7%** | **4,566.9** / 5,787.8 µs | 10,983.3 / 9,671.9 µs | **67.50** / 80.10 | 20.7 / 13.5 | **Sparquic** (`1.22x`) |
-| **W4a** HTTP/3 `GET /healthz` (12 streams) | **74,319.0/s** | 61,553.0/s | **+20.7%** | **152.5** / 182.0 µs | **328.7** / 369.2 µs | **13.28** / 23.26 | 19.4 / 8.7 | **Sparquic** (`1.21x`) |
-| **W4b** HTTP/3 `GET /healthz` (128 streams) | **83,656.5/s** | 68,305.5/s | **+22.5%** | **1,406.0** / 1,817.9 µs | 3,520.3 / 3,055.7 µs | **24.65** / 28.83 | 21.1 / 12.0 | **Sparquic** (`1.22x`) |
-| **W5** HTTP/3 `128 KiB` Static (`--www`) | **1,169.7/s** (`146.2 MiB/s`, `err=0`) | 857.9/s (`107.3 MiB/s`, `err=0`) | **+36.3%** | **80.0** / 128.0 ms | **470.1** / 488.5 ms | **1,753.1** / 1,980.2 | **29.6** / 46.2 | **Sparquic** (`1.36x`) |
-| **W6** Stateless Retry Flood | 3,638.9/s | **4,301.0/s** | `-15.4%` (`quiche` `1.18x`) | 8,142.0 / **6,794.7 µs** | 20,301.5 / **15,932.8 µs** | **338.5** / 346.1 | **24.6** / 40.3 | **Cloudflare `quiche`** (`1.18x`) |
-| **W7** mTLS 3-Tier Fullchain | **3,779.1/s** | 2,986.7/s | **+26.5%** | **7,287.5** / 9,551.6 µs | **21,239.2** / 22,416.4 µs | **563.2** / 805.9 | **25.0** / 77.5 | **Sparquic** (`1.27x`) |
-| **W8** Hold 500 Live Connections | **500 conns** (`err=0`) | 500 conns (`err=0`) | **-42.1% CPU / -33.5% RSS** | — | — | **355.3** / 613.9 | **34.0** / 51.1 | **Sparquic** |
-
-### 1-Worker Head-to-Head Scorecard (`11 / 11` Wins — Overall Winner: **Sparquic**)
-
-| Workload | `Sparquic` Rate | Cloudflare `quiche` Rate | Throughput Lead | `Sparquic` / `quiche` p50 | `Sparquic` / `quiche` p99 | Active RSS (`MiB`) | Winner |
-|---|---:|---:|---:|---:|---:|---:|---|
-| **W1** 3-Tier Handshake Churn | **4,673.4/s** | 3,511.3/s | **+33.1%** | **6,492.4** / 8,229.8 µs | **12,567.2** / 17,026.3 µs | **17.3** / 54.9 | **Sparquic** (`1.33x`) |
-| **W2a** 64B Stream Echo (12s) | **64,587.1/s** | 60,810.3/s | **+6.2%** | **171.5** / 180.1 µs | 438.7 / 438.5 µs | 12.6 / 5.6 | **Sparquic** (`1.06x`) |
-| **W2b** 64B Stream Echo (128s) | **95,210.9/s** | 73,355.3/s | **+29.8%** | **1,272.4** / 1,675.5 µs | **2,666.8** / 2,815.0 µs | 13.2 / 8.4 | **Sparquic** (`1.30x`) |
-| **W3a** 4 KiB Stream Echo (12s) | **26,439.3/s** (`206.8 MiB/s`) | 19,887.3/s (`155.6 MiB/s`) | **+32.9%** | **438.5** / 542.2 µs | **908.4** / 1,195.1 µs | 11.8 / 5.8 | **Sparquic** (`1.33x`) |
-| **W3b** 4 KiB Stream Echo (128s) | **27,610.8/s** (`216.0 MiB/s`) | 15,493.5/s (`121.2 MiB/s`) | **+78.2%** | **4,509.8** / 6,670.1 µs | **7,131.0** / 29,483.9 µs | 13.1 / 9.5 | **Sparquic** (`1.78x`) |
-| **W4a** HTTP/3 `GET /healthz` (12s) | **75,062.5/s** | 60,380.9/s | **+24.3%** | **149.2** / 188.3 µs | **345.7** / 403.6 µs | 11.6 / 5.8 | **Sparquic** (`1.24x`) |
-| **W4b** HTTP/3 `GET /healthz` (128s) | **92,472.4/s** | 68,552.0/s | **+34.9%** | **1,301.3** / 1,803.5 µs | **2,735.1** / 2,772.0 µs | 13.1 / 8.7 | **Sparquic** (`1.35x`) |
-| **W5** HTTP/3 `128 KiB` Static (`--www`) | **1,560.0/s** (`195.0 MiB/s`, `err=0`) | 1,174.4/s (`146.8 MiB/s`, `err=0`) | **+32.8%** | **56.7** / 98.1 ms | 629.0 / 205.4 ms | **21.2** / 44.1 | **Sparquic** (`1.33x`) |
-| **W6** Stateless Retry Flood | **4,352.8/s** | 3,344.4/s | **+30.2%** | **7,021.9** / 9,206.3 µs | **13,822.4** / 16,666.4 µs | **16.4** / 27.9 | **Sparquic** (`1.30x`) |
-| **W7** mTLS 3-Tier Fullchain | **2,272.6/s** | 1,406.6/s | **+61.6%** | **13,741.5** / 20,749.2 µs | **23,363.1** / 38,570.8 µs | **16.4** / 48.5 | **Sparquic** (`1.62x`) |
-| **W8** Hold 500 Live Connections | **500 conns** (`err=0`) | 500 conns (`err=0`) | **-27.6% CPU / -36.6% RSS** | — | — | **26.2** / 41.3 | **Sparquic** |
+After building the release binaries, run
+`python3 tests/bench/run_quiche_vs_spark_bench.py --ci --repetitions 6 --json-out results.json --markdown-out results.md`.
+The first engine alternates between trials. An interval containing zero is inconclusive.
+Interpret intervals per metric and workload, allowing for correlated measurements on shared runners.
+Smoke and large scaling sweeps default to one descriptive pair. The previous single-run
+tables against quiche 0.23.7 remain in Git history.
 
 ---
 
@@ -96,7 +72,7 @@ Every push and pull request targeting `main` runs **5 mandatory verification gat
    - **[Q3Fuzz](https://github.com/IsaJafarov/Q3Fuzz) (`tests/fuzz/run_q3fuzz_ci.sh`):** Stateful multi-layer QUIC + HTTP/3 mutation and Hypothesis grammar generation fuzzing against a `verify`-mode (`-gnata`) 4-worker server using the learned 3-level state machine (`tests/fuzz/q3fuzz_sm/level_3.json`), verified across `>138,900` sessions (`>679,600` UDP packets) with `0` crashes, `0` runtime/contract exceptions, and `100%` post-campaign 1-RTT liveness.
    - **[QUIC-Fuzz](https://github.com/QUICTester/QUIC-Fuzz) (`tests/fuzz/run_quicfuzz_ci.sh`):** Coverage-guided greybox AFLNet fuzzing instrumented with 2-tuple `__sanitizer_cov_trace_pc` edge coverage across all Ada/SPARK units + C `UBSan` (`-fsanitize=undefined -fno-sanitize-recover=all`), running Raw Wire, Stateless `--retry`, and `-y` Initial Decrypt-Mutate-Reencrypt modes (`0` crashes, `0` hangs).
 5. **Continuous Benchmark vs. Cloudflare `quiche` (`benchmark-vs-quiche`):**
-   - Builds both `Sparquic` (`make release`) and Cloudflare `quiche` (`cargo build --release`) on Linux and macOS, runs all 8 head-to-head workloads via [`tests/bench/run_quiche_vs_spark_bench.py`](tests/bench/run_quiche_vs_spark_bench.py), and publishes the full results table + winner scorecard to GitHub Actions.
+   - Builds both `Sparquic` (`make release`) and Cloudflare `quiche` (`cargo build --release`) on Linux and macOS, runs paired workloads via [`tests/bench/run_quiche_vs_spark_bench.py`](tests/bench/run_quiche_vs_spark_bench.py), and publishes the full results table + per-metric estimates to GitHub Actions.
 
 ---
 

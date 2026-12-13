@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 import argparse
 import json
+import math
+from datetime import datetime, timezone
+from statistics import median
 import os
 import platform
 import re
@@ -391,106 +394,100 @@ def run_one_case(engine: str, workers: int, workload: dict, env_files: dict, tmp
     }
 
 
-def build_markdown_report(results: list, workers_filter: int = 4) -> str:
-    by_wl = {}
+def median_interval(differences):
+    """Two-sided sign interval with at least 95% coverage for independent pairs."""
+    ordered = sorted(differences)
+    n = len(ordered)
+    tail = 0
+    interval = None
+    for k in range(n // 2):
+        tail += math.comb(n, k)
+        if 40 * tail > 2 ** n:
+            break
+        interval = ordered[k], ordered[-k - 1]
+    return interval
+
+
+def schedule(workers, trials):
+    engines = ("sparquic", "quiche")
+    for trial in range(1, trials + 1):
+        for w in workers:
+            for position, engine in enumerate(engines if trial % 2 else engines[::-1], 1):
+                yield w, trial, position, engine
+
+
+def compare(pairs, metric):
+    sp = [p["sparquic"][metric] for p in pairs]
+    qu = [p["quiche"][metric] for p in pairs]
+    if any(not math.isfinite(x) or (metric != "rss_delta_kib" and x <= 0) for x in sp + qu):
+        return "—", "—", "—", "Unavailable"
+    interval = median_interval([s - q for s, q in zip(sp, qu)])
+    if not interval:
+        limits, result = "—", "Descriptive only"
+    else:
+        low, high = interval
+        limits = f"[{low:+.2f}, {high:+.2f}]"
+        if low <= 0 <= high:
+            result = "Inconclusive"
+        else:
+            result = "Sparquic" if (low > 0) == (metric == "ops_per_sec") else "quiche"
+    return f"{median(sp):,.2f}", f"{median(qu):,.2f}", limits, result
+
+
+def build_markdown_report(results):
+    groups = {}
     for r in results:
-        if r["workers"] == workers_filter:
-            by_wl.setdefault(r["workload"], {})[r["engine"]] = r
+        key = r["workers"], r["workload"], r["mode"]
+        pair = groups.setdefault(key, {}).setdefault(r["trial"], {})
+        if r["engine"] in pair or r["errors"] or not r["ops"]:
+            raise ValueError(f"Duplicate or failed measurement for {key}")
+        pair[r["engine"]] = r
 
     lines = [
-        f"### Sparquic vs Cloudflare `quiche` ({workers_filter}-Worker Head-to-Head — `{platform.system()}-{platform.machine()}`)",
+        f"### Sparquic vs quiche {results[0]['quiche_version']} on {platform.system()} {platform.machine()}",
         "",
-        "| Workload | Sparquic Rate | `quiche` Rate | Sparquic p50 / p99 (µs) | `quiche` p50 / p99 (µs) | Sparquic CPU/op | `quiche` CPU/op | Winner |",
-        "|---|---:|---:|---:|---:|---:|---:|---|",
+        "Medians by engine and ≥95% sign intervals for paired differences (Sparquic minus quiche).",
+        "Intervals assume independent trials and apply per metric. Fewer than six pairs are descriptive.",
+        "CPU includes startup and warmup. RSS is sampled while active. Peak RSS comes from wait4.",
+        "One worker uses one UDP socket per engine. Four workers compare native configurations",
+        "(Linux Sparquic uses kernel distribution, quiche uses a dispatcher).",
+        "",
+        "| Workers | Workload | Pairs | Metric | Sparquic | quiche | Difference interval | Favored |",
+        "|---:|---|---:|---|---:|---:|---:|---|",
     ]
-
-    sparquic_wins = 0
-    quiche_wins = 0
-
-    for wl_name, pair in by_wl.items():
-        sp = pair.get("sparquic")
-        qu = pair.get("quiche")
-        if not sp or not qu:
-            continue
-        if sp["mode"] == "hold_conns":
-            sp_mem = sp["peak_phys_mib"] if sp["peak_phys_mib"] > 0 else sp["active_rss_mib"]
-            qu_mem = qu["peak_phys_mib"] if qu["peak_phys_mib"] > 0 else qu["active_rss_mib"]
-            win = "**Sparquic**" if sp_mem <= qu_mem else "**Cloudflare `quiche`**"
-            if sp_mem <= qu_mem:
-                sparquic_wins += 1
-            else:
-                quiche_wins += 1
-            lines.append(
-                f"| `{wl_name}` (Peak Phys) | `{sp_mem:.1f} MiB` (`{sp['active_rss_mib']:.1f} RSS`) | "
-                f"`{qu_mem:.1f} MiB` (`{qu['active_rss_mib']:.1f} RSS`) | "
-                f"`{sp['wall_ms']:.0f} ms` | `{qu['wall_ms']:.0f} ms` | — | — | {win} |"
-            )
-            continue
-
-        sp_rate = sp["ops_per_sec"]
-        qu_rate = qu["ops_per_sec"]
-        if sp_rate >= qu_rate:
-            sparquic_wins += 1
-            ratio = sp_rate / max(qu_rate, 0.1)
-            win = f"**Sparquic** (`{ratio:.2f}x`)"
+    for (w, name, mode), trials in sorted(groups.items()):
+        pairs = list(trials.values())
+        if any(set(p) != {"sparquic", "quiche"} for p in pairs):
+            raise ValueError(f"Missing paired observation for {name}")
+        metrics = [("active_rss_mib", "Active RSS MiB"), ("ru_maxrss_mib", "Peak RSS MiB")]
+        if mode == "hold_conns":
+            if any(p["sparquic"]["ops"] != p["quiche"]["ops"] for p in pairs):
+                raise ValueError(f"Unequal connection counts for {name}")
+            metrics += [("idle_rss_mib", "Idle RSS MiB"), ("rss_delta_kib", "RSS growth KiB/conn")]
         else:
-            quiche_wins += 1
-            ratio = qu_rate / max(sp_rate, 0.1)
-            win = f"**Cloudflare `quiche`** (`{ratio:.2f}x`)"
-
-        lines.append(
-            f"| `{wl_name}` | `{sp_rate:,.0f}/s` | `{qu_rate:,.0f}/s` | "
-            f"`{sp['p50_us']:.0f}` / `{sp['p99_us']:.0f}` | `{qu['p50_us']:.0f}` / `{qu['p99_us']:.0f}` | "
-            f"`{sp['cpu_us_per_op']:.1f} µs` | `{qu['cpu_us_per_op']:.1f} µs` | {win} |"
-        )
-
-    overall = "Sparquic" if sparquic_wins >= quiche_wins else "Cloudflare `quiche`"
-    lines += [
-        "",
-        f"**Scorecard ({workers_filter}-worker):** **Sparquic `{sparquic_wins}`** — **Cloudflare `quiche` `{quiche_wins}`** → **Overall Winner: `{overall}`**",
-        "",
-    ]
-
-    hold_rows = [
-        (wl_name, pair["sparquic"], pair["quiche"])
-        for wl_name, pair in by_wl.items()
-        if "sparquic" in pair and "quiche" in pair and pair["sparquic"]["mode"] == "hold_conns"
-    ]
-    if hold_rows:
-        lines += [
-            f"#### High-Connection Active Memory Scaling ({workers_filter}-Worker)",
-            "",
-            "| Conns | Sparquic Idle → Active RSS (`Δ/conn`) | `quiche` Idle → Active RSS (`Δ/conn`) | Sparquic Peak Phys (`ru_maxrss`) | `quiche` Peak Phys (`ru_maxrss`) | RAM Advantage |",
-            "|---:|---:|---:|---:|---:|---|",
-        ]
-        for _, sp, qu in hold_rows:
-            c = max(1, sp["ops"])
-            sp_d = ((sp["active_rss_mib"] - sp["idle_rss_mib"]) * 1024.0) / c
-            qu_d = ((qu["active_rss_mib"] - qu["idle_rss_mib"]) * 1024.0) / max(1, qu["ops"])
-            sp_phys = sp["peak_phys_mib"] if sp["peak_phys_mib"] > 0 else sp["active_rss_mib"]
-            qu_phys = qu["peak_phys_mib"] if qu["peak_phys_mib"] > 0 else qu["active_rss_mib"]
-            ratio = qu_phys / max(sp_phys, 0.1)
-            adv = f"**Sparquic {ratio:.2f}x less Peak RAM**" if sp_phys <= qu_phys else f"`quiche` {1.0/max(ratio,0.01):.2f}x less Peak RAM"
-            lines.append(
-                f"| `{c:,}` | `{sp['idle_rss_mib']:.1f} → {sp['active_rss_mib']:.1f} MiB` (`{sp_d:.1f} KiB`) | "
-                f"`{qu['idle_rss_mib']:.1f} → {qu['active_rss_mib']:.1f} MiB` (`{qu_d:.1f} KiB`) | "
-                f"`{sp['peak_phys_mib']:.1f}` (`{sp['ru_maxrss_mib']:.1f}`) MiB | "
-                f"`{qu['peak_phys_mib']:.1f}` (`{qu['ru_maxrss_mib']:.1f}`) MiB | {adv} |"
-            )
-        lines.append("")
-
-    return "\n".join(lines)
+            metrics = [("ops_per_sec", "Ops/s"), ("p50_us", "p50 µs"), ("p95_us", "p95 µs"),
+                       ("p99_us", "p99 µs"), ("cpu_us_per_op", "CPU µs/op")] + metrics
+        for metric, label in metrics:
+            cells = compare(pairs, metric)
+            lines.append(f"| {w} | {name} | {len(pairs)} | {label} | " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
 
 
 def main():
     ap = argparse.ArgumentParser(description="Sparquic vs Cloudflare quiche head-to-head benchmark")
     ap.add_argument("--smoke", action="store_true", help="Quick smoke benchmark")
-    ap.add_argument("--ci", action="store_true", help="CI-sized benchmark with high-connection RSS scaling (4 workers)")
+    ap.add_argument("--ci", action="store_true", help="CI-sized benchmark with high-connection RSS scaling (1 and 4 workers)")
     ap.add_argument("--high-conn", action="store_true", help="Dedicated 250..65,536 active connection RSS scaling sweep (4 workers)")
     ap.add_argument("--65k", dest="scale_65k", action="store_true", help="Dedicated 16k, 32k, 65,536 active connection RSS benchmark (4 workers)")
     ap.add_argument("--json-out", default=str(RESULTS_JSON), help="Path for JSON output")
-    ap.add_argument("--markdown-out", default="", help="Optional path for Markdown table + winner summary")
+    ap.add_argument("--markdown-out", default="", help="Optional path for Markdown per-metric comparison")
+    ap.add_argument("--repetitions", type=int, help="Paired trials per workload and worker count")
     args = ap.parse_args()
+    repetitions = args.repetitions
+    if repetitions is None:
+        repetitions = 1 if args.smoke or args.scale_65k or args.high_conn else 6
+    if repetitions < 1:
+        ap.error("--repetitions must be positive")
 
     ensure_binaries_built()
 
@@ -499,19 +496,19 @@ def main():
             {"name": "W1_Handshake_Churn", "mode": "handshake_churn", "conns": 8, "ops": 10},
             {"name": "W4_H3_Healthz", "mode": "h3_healthz", "conns": 8, "ops": 20},
         ]
-        configs = [("sparquic", 4), ("quiche", 4)]
+        workers = [1, 4]
     elif args.scale_65k:
         workloads = [
             {"name": f"Hold_{c}_Connections", "mode": "hold_conns", "conns": c, "ops": 1}
             for c in (16384, 32768, 65536)
         ]
-        configs = [("sparquic", 4), ("quiche", 4)]
+        workers = [4]
     elif args.high_conn:
         workloads = [
             {"name": f"Hold_{c}_Connections", "mode": "hold_conns", "conns": c, "ops": 1}
             for c in (250, 1000, 4000, 16384, 32768, 65536)
         ]
-        configs = [("sparquic", 4), ("quiche", 4)]
+        workers = [4]
     elif args.ci:
         workloads = [
             {"name": "W1_Handshake_3Tier_Chain", "mode": "handshake_churn", "conns": 24, "ops": 35},
@@ -525,7 +522,7 @@ def main():
             {"name": "W9_Hold_1000_Connections", "mode": "hold_conns", "conns": 1000, "ops": 1},
             {"name": "W10_Hold_2500_Connections", "mode": "hold_conns", "conns": 2500, "ops": 1},
         ]
-        configs = [("sparquic", 4), ("quiche", 4)]
+        workers = [1, 4]
     else:
         workloads = [
             {"name": "W1_Handshake_3Tier_Chain", "mode": "handshake_churn", "conns": 32, "ops": 50},
@@ -542,16 +539,34 @@ def main():
             {"name": "W9_Hold_2000_Connections", "mode": "hold_conns", "conns": 2000, "ops": 1},
             {"name": "W10_Hold_4000_Connections", "mode": "hold_conns", "conns": 4000, "ops": 1},
         ]
-        configs = [("sparquic", 1), ("quiche", 1), ("sparquic", 4), ("quiche", 4)]
+        workers = [1, 4]
 
+    lock = (ROOT / "tests/bench/quiche_bench_server/Cargo.lock").read_text()
+    revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True)
+    metadata = {
+        "quiche_version": re.search(r'name = "quiche"\s+version = "([^"]+)"', lock).group(1),
+        "revision": revision.stdout.strip() or "unknown",
+        "host": platform.platform(), "started": datetime.now(timezone.utc).isoformat(),
+        "repetitions": repetitions,
+    }
     results = []
     with tempfile.TemporaryDirectory(prefix="sparquic_vs_quiche_") as td:
         tmp = Path(td)
         env_files = setup_pki_and_assets(tmp)
         for wl in workloads:
             print(f"\n=== Workload: {wl['name']} ===", flush=True)
-            for eng, w in configs:
-                r = run_one_case(eng, w, wl, env_files, tmp)
+            for w, trial, position, eng in schedule(workers, repetitions):
+                try:
+                    r = run_one_case(eng, w, wl, env_files, tmp)
+                except Exception as exc:
+                    # Preserve the first failure and completed measurements. Never
+                    # publish a comparison computed from a truncated set of trials.
+                    failure = dict(metadata, trial=trial, position=position, parameters=wl,
+                                   workers=w, engine=eng, failure=str(exc))
+                    Path(args.json_out).write_text(json.dumps(results + [failure], indent=2))
+                    raise
+                r.update(metadata, trial=trial, position=position, parameters=wl)
+                r["rss_delta_kib"] = (r["active_rss_mib"] - r["idle_rss_mib"]) * 1024 / max(1, r["ops"])
                 results.append(r)
                 print(
                     f"  {eng:8s} {w}w | ops={r['ops']:5d} err={r['errors']} | "
@@ -563,7 +578,7 @@ def main():
                 )
 
     Path(args.json_out).write_text(json.dumps(results, indent=2))
-    md = build_markdown_report(results, workers_filter=4)
+    md = build_markdown_report(results)
     print("\n" + md)
 
     if args.markdown_out:
