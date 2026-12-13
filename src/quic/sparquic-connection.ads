@@ -1,4 +1,5 @@
 pragma SPARK_Mode (On);
+pragma Unevaluated_Use_Of_Old (Allow);
 
 with Sparquic.Types;           use Sparquic.Types;
 with Sparquic.VarInt;          use Sparquic.VarInt;
@@ -497,7 +498,12 @@ package Sparquic.Connection is
      Pre  => Is_Valid_Table (T)
        and then Idx <= T.High_Water,
      Post => Is_Valid_Table (T)
-       and then T.High_Water = T.High_Water'Old;
+       and then T.High_Water = T.High_Water'Old
+       and then T.Active_Count =
+         (if T.Active_Pos (Idx)'Old = 0 and then T.Active_Count'Old < Max_Connections
+          then T.Active_Count'Old + 1 else T.Active_Count'Old)
+       and then (if T.Active_Count > T.Active_Count'Old then
+                   T.Active_Pos (Idx) = T.Active_Count and then T.Active_List (T.Active_Count) = Idx);
 
    --  Release stream buffers, zeroize slot & clear lowest-slot bitmap / O(1) hash buckets.
    procedure Release_Slot
@@ -513,8 +519,11 @@ package Sparquic.Connection is
        and then T.High_Water = T.High_Water'Old
        and then Is_Valid_Pool (Pool)
        and then not Conns (Idx).Active
-       and then T.Active_Count >=
-         (if T.Active_Count'Old > 0 then T.Active_Count'Old - 1 else 0);
+       and then T.Count = (if T.Count'Old > 0 then T.Count'Old - 1 else 0)
+       and then T.Active_Count =
+         (if T.Active_Pos (Idx)'Old in 1 .. T.Active_Count'Old
+          then T.Active_Count'Old - 1 else T.Active_Count'Old)
+       and then (if T.Active_Count < T.Active_Count'Old then T.Active_Pos (Idx) = 0);
 
    --  Full-table CID lookup (backward compatible with manually-populated test tables).
    procedure Find_By_Local_CID
