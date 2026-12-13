@@ -285,19 +285,13 @@ begin
       return;
    end if;
 
-   if Bind_Addr.Family = IPv6 then
-      Ada.Text_IO.Put_Line
-        ("SPARK QUIC v1 server listening on IPv6 port" & Port_Number'Image (Bind_Port)
-         & (if Num_Workers > 1 then " (kqueue," & Worker_Index'Image (Num_Workers) & " workers, ALPN: h3/spark-quic/hq-interop/hq-29)"
-            elsif CLI_Reuse_Port then " (kqueue, SO_REUSEPORT, ALPN: h3/spark-quic/hq-interop/hq-29)"
-            else " (kqueue, ALPN: h3/spark-quic/hq-interop/hq-29)"));
-   else
-      Ada.Text_IO.Put_Line
-        ("SPARK QUIC v1 server listening on IPv4 port" & Port_Number'Image (Bind_Port)
-         & (if Num_Workers > 1 then " (kqueue," & Worker_Index'Image (Num_Workers) & " workers, ALPN: h3/spark-quic/hq-interop/hq-29)"
-            elsif CLI_Reuse_Port then " (kqueue, SO_REUSEPORT, ALPN: h3/spark-quic/hq-interop/hq-29)"
-            else " (kqueue, ALPN: h3/spark-quic/hq-interop/hq-29)"));
-   end if;
+   Ada.Text_IO.Put_Line
+     ("SPARK QUIC v1 server listening on "
+      & (if Bind_Addr.Family = IPv6 then "IPv6" else "IPv4")
+      & " port" & Port_Number'Image (Bind_Port)
+      & " (workers =" & Worker_Index'Image (Num_Workers)
+      & (if Num_Workers = 1 and then CLI_Reuse_Port then ", SO_REUSEPORT" else "")
+      & ", ALPN: h3/spark-quic/hq-interop/hq-29)");
 
    if Num_Workers > 1 then
       Run_Multi_Worker

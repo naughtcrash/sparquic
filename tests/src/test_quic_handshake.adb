@@ -395,7 +395,7 @@ package body Test_QUIC_Handshake is
       end;
 
       --  7. Post-Handshake Controls (NEW_CONNECTION_ID + NEW_TOKEN), Alt_CID routing,
-      --     CID/Stream RFC 9000 Error Enforcement, & kqueue Wait_Readable/Receive_Nonblock
+      --     CID/Stream RFC 9000 Error Enforcement, & UDP Wait_Readable/Receive_Nonblock
       declare
          Alt_CID   : constant Connection_ID :=
            (Length => 8, Data => [16#B1#, 16#B2#, 16#B3#, 16#B4#, 16#B5#, 16#B6#, 16#B7#, 16#B8#, others => 0]);
@@ -492,18 +492,18 @@ package body Test_QUIC_Handshake is
                 L_SID1 = 1 and then L_SID2 = 3 and then R_Found
                 and then R_ID = L_SID1 and then R_Err = 42);
 
-         --  kqueue Wait_Readable & Receive_Nonblock event-driven transport test
+         --  UDP Wait_Readable & Receive_Nonblock event-driven transport test
          Bind (Loopback_V4_Addr, 14433, St);
          if St = Ok then
             Wait_Readable (Timeout_Ms => 1, Readable => Kq_Read, Status => St);
-            Check ("kqueue Wait_Readable returns Timeout when socket idle",
+            Check ("UDP Wait_Readable returns Timeout when socket idle",
                    not Kq_Read and then St = Timeout);
             Receive_Nonblock (Dummy_EP, Dummy_Pkt, Got_Pkt, St);
             Check ("Receive_Nonblock returns Got_Packet=False cleanly on empty UDP queue",
                    not Got_Pkt and then St = Ok);
             Close;
          else
-            Check ("kqueue loopback Bind(14433) succeeded", False);
+            Check ("UDP loopback Bind(14433) succeeded", False);
          end if;
       end;
 

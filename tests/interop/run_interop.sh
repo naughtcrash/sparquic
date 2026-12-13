@@ -150,7 +150,7 @@ SERVER_PID=""
 
 echo ""
 echo "================================================================"
-echo "  8. kqueue + SO_REUSEPORT Multi-Worker (--reuseport --port 4436)"
+echo "  8. UDP + SO_REUSEPORT Multi-Worker (--reuseport --port 4436)"
 echo "================================================================"
 REUSE_LOG_1="$(mktemp)"
 REUSE_LOG_2="$(mktemp)"
