@@ -108,20 +108,41 @@ jobs:
           fi
 
           echo "Proving shard ${{ matrix.shard_name }}: $UNITS"
+          start=$SECONDS
           for u in $UNITS; do
             echo "--- Proving unit $u ---"
             make prove-unit PROVE_JOBS=4 PROVE_TIMEOUT=45 UNIT="$u"
           done
+          warmed=$SECONDS
           make prove-unit PROVE_JOBS=4 PROVE_TIMEOUT=45 UNIT="$UNITS"
+          finished=$SECONDS
           head -n 25 obj/gnatprove/gnatprove.out
-          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-            {
-              echo "### SPARK Proof Summary (\`${{ matrix.shard_name }}\`)"
-              echo '```text'
-              head -n 22 obj/gnatprove/gnatprove.out
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
+          python3 tests/ci/proof_report.py --shard "${{ matrix.shard_name }}" "$UNITS" \
+            "$((warmed - start))" "$((finished - warmed))"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: proof-${{ matrix.shard_name }}
+          path: proof-*.json
+          if-no-files-found: error
+
+  verification-report:
+    needs: spark-proof
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: proof-*
+          path: proofs
+          merge-multiple: true
+      - run: python3 tests/ci/test_proof_report.py
+      - run: python3 tests/ci/proof_report.py >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verification
+          path: verification.json
+          if-no-files-found: error
 
   # ===========================================================================
   # 2. Cross-OS Build, Unit, Security & Live QUIC Smoke Matrix (Linux/Win/Mac)

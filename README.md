@@ -21,22 +21,24 @@
 
 ## Formal Verification & Trusted Computing Base (TCB) Boundary
 
-All **41 compilation units** are analyzed under **`pragma SPARK_Mode (On)` + `pragma Profile (Jorvik)` + `pragma Partition_Elaboration_Policy (Sequential)`** and prove at **SPARK Level 2** (`--mode=all --level=2 --checks-as-errors=on --warnings=error` across CVC5, Z3, and Alt-Ergo) with:
+The **verification-report** job in [CI](.github/workflows/ci.yml) publishes category counts,
+shard timings and the native boundary inventory in the run summary and `verification.json`.
+Read the run for the commit under review. GNATprove checks the specified properties of
+SPARK code. A successful run cannot establish that the contracts cover every RFC rule
+or that native implementations satisfy the contracts assumed by callers.
 
-- **12,303 / 12,303 verification checks proved** (`3,188` flow/initialization/aliasing/task-exclusivity checks + `9,115` SMT prover VCs, including `Always_Terminates`, Jorvik ceiling-priority protocol, task nontermination, and disjoint per-worker shard data-race freedom)
-- **0 unproved checks**, **0 justified checks**, **0 warnings**, and **0 `pragma Assume`**
 - **`Sparquic.Transport`, `Sparquic.Server_State`, and `Sparquic.Worker_Pool` are 100% `SPARK_Mode (On)`** (proving CLI/`.properties`/SNI parsing, IPv4/ECN/timeout logic, Jorvik `protected` batched mailboxes, worker lifecycle barriers, and task-exclusive ownership of `Shard_1..4` and `Conns_1..4`)
 - **Zero dynamic heap allocation (`malloc`)** inside Ada/SPARK protocol and worker-pool logic
 - **All Ada runtime checks (`Index_Check`, `Range_Check`, `Overflow_Check`) retained** in both `verify` and `release` builds (never compiled with `-gnatp`)
 
-### Minimal C/OS FFI Boundary (`SPARK_Mode (Off)` Thin Bodies behind `SPARK_Mode (On)` `.ads` Contracts)
+### Trusted C/OS and crypto boundary
 
-Only **2 thin 1-to-1 C/OS FFI wrapper bodies** in the entire Ada codebase use `SPARK_Mode (Off)`:
+The following Ada bodies use `SPARK_Mode (Off)`. Their specifications and the cryptographic lemma contracts are assumptions at call sites.
 
 | Boundary Unit | Mode | Role |
 |---|---|---|
-| `src/sparquic-os_ffi.adb` | `SPARK_Mode (Off)` | Minimal 1-to-1 C/OS wrapper for UDP sockets (`epoll` / `kqueue` / Winsock2), OS CSPRNG, monotonic clock, POSIX signals, CLI argv & raw file reads, and OS VM `.bss`/`madvise` primitives |
-| `src/quic/sparquic-hw_crypto.adb` | `SPARK_Mode (Off)` | Thin 1-to-1 FFI bindings to `quic_native.c` hardware AEAD/hash/X.509/strike-register primitives |
+| `src/sparquic-os_ffi.adb` | `SPARK_Mode (Off)` | C/OS wrapper for UDP sockets (`epoll` / `kqueue` / Winsock2), OS CSPRNG, monotonic clock, POSIX signals, CLI argv & raw file reads, and OS VM `.bss`/`madvise` primitives |
+| `src/quic/sparquic-hw_crypto.adb` | `SPARK_Mode (Off)` | FFI bindings to `quic_native.c` hardware AEAD/hash/X.509/strike-register primitives |
 | `src/c/quic_native.c` | C11 (`-Wall -Wextra -Werror`) | ARMv8 NEON/PMULL AES-GCM / OpenSSL 3 EVP, X.509 chain & purpose verification, 0-RTT strike register, `openat`+`O_NOFOLLOW` static file reader, OS CSPRNG, `madvise` page reclaim |
 
 ---
@@ -86,9 +88,9 @@ Only **2 thin 1-to-1 C/OS FFI wrapper bodies** in the entire Ada codebase use `S
 Every push and pull request targeting `main` runs **5 mandatory verification gates** in [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 
 1. **SPARK Level 2 Formal Verification Gate (`spark-proof`):**
-   - Proves 100% of all 41 compilation units under `SPARK_Mode (On)` + `Profile (Jorvik)` with `--level=2 --mode=all --checks-as-errors=on --warnings=error`. Any unproved check or flow warning fails the build.
+   - Checks the SPARK regions of project units under `SPARK_Mode (On)` + `Profile (Jorvik)` with `--level=2 --mode=all --checks-as-errors=on --warnings=error`. Any unproved check or flow warning fails the build.
 2. **Cross-OS Unit, Socket, Security & Live QUIC Smoke Matrix (`cross-os-tests` — Linux, Windows, macOS):**
-   - Runs `spark_self_test` + all **319 unit, socket, negative-RFC, and 120,000-input parser fuzz checks** + live encrypted QUIC v1 1-RTT server/client exchange natively on **Ubuntu Linux**, **macOS**, and **Windows (MSYS2 UCRT64 Winsock2)**.
+   - Runs `spark_self_test` + all **unit, socket, negative-RFC, and 120,000-input parser fuzz checks** + live encrypted QUIC v1 1-RTT server/client exchange natively on **Ubuntu Linux**, **macOS**, and **Windows (MSYS2 UCRT64 Winsock2)**.
 3. **Cross-Language Interop, Fault Injection & Soak Gate (`interop-and-soak` — Linux & macOS):**
    - Executes [`tests/interop/run_interop.sh`](tests/interop/run_interop.sh) against independent Go (`quic-go`) and Rust (`quinn`) stacks across IPv4/IPv6, QUIC v1 & v2, 0-RTT resumption, ECDSA P-256 + ChaCha20-Poly1305, lossy/reordered UDP, 3-tier mTLS & EKU purpose rejection, SIGHUP keypair-mismatch protection, phantom-ACK rejection, strict RFC 9114 `:authority` / `Host` / IPv6 / `content-length` rejection, non-blocking FIFO defense, authenticated idle-timeout accounting, capacity exhaustion recovery, and Linux `LD_PRELOAD` `getrandom()` `EINTR`/`EIO` fault injection.
    - Runs [`tests/interop/run_soak.sh`](tests/interop/run_soak.sh): 30-wave sustained benchmarks validated **`595,400` operations (`0` errors, `73,924` TLS 1.3 handshakes, `1,920` 1-RTT key updates, `>4.5M` packets)** on both Linux (`epoll` + `SO_REUSEPORT`, `~350 MiB/s` HTTP/3 static throughput, `-9,040 KiB` steady-state RSS delta) and macOS (`kqueue`, `-2,944 KiB` steady-state RSS delta).
@@ -105,14 +107,14 @@ Every push and pull request targeting `main` runs **5 mandatory verification gat
 ### macOS & Linux
 
 ```bash
-# 1. Run full SPARK Level 2 formal verification (all 41 units)
+# 1. Run full SPARK Level 2 formal verification
 make prove
 
 # 2. Build verify (contracts + debug) or release (-O3 -gnatn, runtime checks retained)
 make build
 make release
 
-# 3. Run in-memory SPARK self-test + 319 unit, socket & security regression tests
+# 3. Run in-memory SPARK self-test + unit, socket & security regression tests
 make test
 
 # 4. Run Go (quic-go) + Rust (quinn) + negative security/fragmentation interop suite
