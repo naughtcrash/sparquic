@@ -1814,7 +1814,7 @@ func TestInvalidPacketsDoNotExtendIdleTimeout(t *testing.T) {
 		HandshakeIdleTimeout: 3 * time.Second,
 		KeepAlivePeriod:      0,
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
 
 	conn, err := tr.Dial(ctx, raddr, makeTLSConfig(t, defaultALPN), qcfg)
@@ -1835,16 +1835,36 @@ func TestInvalidPacketsDoNotExtendIdleTimeout(t *testing.T) {
 		t.Fatalf("failed to capture 8-byte server DCID (len=%d)", len(dcid))
 	}
 
-	//  Server idle_timeout_ms = 300ms. Blast invalid Short-Header AND 1200B Initial packets
-	//  with the exact connection DCID from the exact client UDP socket every 70ms for 910ms!
-	for step := 0; step < 13; step++ {
+	// RFC 9000 section 10.1 floors the advertised 300 ms at three PTOs.
+	// Allow for the initial RTT (333 ms), variation (166 ms) and ACK delay.
+	// run_interop.sh provides a single server slot. Its reuse is observable
+	// even if the first client already honored the negotiated idle timeout.
+	type dialResult struct {
+		conn quic.Connection
+		err  error
+	}
+	ready := make(chan dialResult, 1)
+	probeTLS := makeTLSConfig(t, defaultALPN)
+	go func() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(3500 * time.Millisecond):
+		}
+		c, err := quic.DialAddr(ctx, addr, probeTLS, qcfg)
+		ready <- dialResult{c, err}
+	}()
+	var ctrlConn quic.Connection
+	for step := 0; ctrlConn == nil; step++ {
 		badShort := make([]byte, 48)
 		badShort[0] = 0x43
 		copy(badShort[1:9], dcid)
 		for k := 9; k < len(badShort); k++ {
 			badShort[k] = byte((step*37 + k*13) ^ 0xA5)
 		}
-		_, _ = sniffer.inner.WriteTo(badShort, peer)
+		if _, err := sniffer.inner.WriteTo(badShort, peer); err != nil {
+			t.Fatal(err)
+		}
 
 		badInit := make([]byte, 1200)
 		badInit[0] = 0xC3
@@ -1855,31 +1875,24 @@ func TestInvalidPacketsDoNotExtendIdleTimeout(t *testing.T) {
 		for k := 15; k < len(badInit); k++ {
 			badInit[k] = byte((step*53 + k*7) ^ 0x5C)
 		}
-		_, _ = sniffer.inner.WriteTo(badInit, peer)
-		time.Sleep(70 * time.Millisecond)
-	}
-
-	//  Attempt real 1-RTT stream after 910ms (> 300ms idle_timeout_ms): MUST fail (StatelessReset or timeout)!
-	probeCtx, probeCancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
-	defer probeCancel()
-	s, sErr := conn.OpenStreamSync(probeCtx)
-	if sErr == nil {
-		_, sErr = s.Write([]byte("after-unauth-flood"))
-		_ = s.Close()
-		if sErr == nil {
-			_ = s.SetReadDeadline(time.Now().Add(600 * time.Millisecond))
-			_, sErr = io.ReadAll(s)
+		if _, err := sniffer.inner.WriteTo(badInit, peer); err != nil {
+			t.Fatal(err)
+		}
+		// Keep sending through the probe handshake so a late retransmission
+		// cannot succeed merely because the invalid traffic stopped.
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case r := <-ready:
+			if r.err != nil {
+				t.Fatalf("server did not release its only slot: %v", r.err)
+			}
+			ctrlConn = r.conn
+		case <-time.After(70 * time.Millisecond):
 		}
 	}
-	if sErr == nil {
-		t.Fatalf("SECURITY FAILURE: unauthenticated packets kept connection alive past 300ms idle_timeout_ms!")
-	}
 
-	//  Positive control: valid authenticated traffic every 120ms across 600ms (> 300ms) keeps connection alive!
-	ctrlConn, err := quic.DialAddr(ctx, addr, makeTLSConfig(t, defaultALPN), qcfg)
-	if err != nil {
-		t.Fatalf("positive control dial: %v", err)
-	}
+	// Positive control on the newly admitted connection.
 	defer ctrlConn.CloseWithError(0, "done")
 	for i := 0; i < 5; i++ {
 		time.Sleep(120 * time.Millisecond)

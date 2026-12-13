@@ -3611,9 +3611,7 @@ is
          (if Negotiated then Conn.Peer_Params.Max_Idle_Timeout else 0),
          Current_PTO);
    begin
-      return Idle_Limit /= 0
-        and then Now_Ms >= Conn.Last_Activity_Ms
-        and then Now_Ms - Conn.Last_Activity_Ms >= Idle_Limit;
+      return Recovery.Idle_Deadline_Reached (Conn.Last_Activity_Ms, Now_Ms, Idle_Limit);
    end Idle_Expired;
 
    procedure Tick_Connections

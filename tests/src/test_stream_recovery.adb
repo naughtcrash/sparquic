@@ -143,6 +143,21 @@ package body Test_Stream_Recovery is
       Check ("RFC 9000 10.1: saturate an unrepresentable three-PTO floor",
              Effective_Idle_Timeout_Ms (1, 0, U64'Last) = U64'Last);
 
+      declare
+         Limit : constant U64 := Effective_Idle_Timeout_Ms (300, 5_000, 333);
+      begin
+         Check ("Idle expiry includes the exact three-PTO boundary",
+                Limit = 999 and then not Idle_Deadline_Reached (100, 1_098, Limit)
+                and then Idle_Deadline_Reached (100, 1_099, Limit));
+         Check ("Disabled, backward and unrepresentable deadlines never expire",
+                not Idle_Deadline_Reached (0, U64'Last, 0)
+                and then not Idle_Deadline_Reached (50, 49, 1)
+                and then not Idle_Deadline_Reached (U64'Last - 1, U64'Last, 2));
+         Check ("A refreshed idle deadline moves by the activity delta",
+                Idle_Deadline_Reached (100, 400, 300)
+                and then not Idle_Deadline_Reached (101, 400, 300));
+      end;
+
       Init (Ctx);
       Check ("Init sets RFC 9002 initial_rtt = 333ms and Bytes_In_Flight = 0",
              Ctx.RTT.Smoothed_RTT_Ms = 333 and then Ctx.Bytes_In_Flight = 0);

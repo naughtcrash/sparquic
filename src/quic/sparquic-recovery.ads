@@ -276,10 +276,26 @@ package Sparquic.Recovery is
          (if PTO_Ms > U64'Last / 3 then U64'Last else 3 * PTO_Ms)))
    with
      Global => null,
-     Post => (Effective_Idle_Timeout_Ms'Result = 0) =
-               (Local_Ms = 0 and then Peer_Ms = 0)
-       and then (if Effective_Idle_Timeout_Ms'Result /= 0 and then PTO_Ms <= U64'Last / 3
-                 then Effective_Idle_Timeout_Ms'Result >= 3 * PTO_Ms);
+     Contract_Cases =>
+       (Local_Ms = 0 and then Peer_Ms = 0 =>
+          Effective_Idle_Timeout_Ms'Result = 0,
+        (Local_Ms /= 0 or else Peer_Ms /= 0) and then PTO_Ms > U64'Last / 3 =>
+          Effective_Idle_Timeout_Ms'Result = U64'Last,
+        others =>
+          Effective_Idle_Timeout_Ms'Result =
+            U64'Max (3 * PTO_Ms,
+                     (if Local_Ms = 0 or else Peer_Ms = 0
+                      then U64'Max (Local_Ms, Peer_Ms)
+                      else U64'Min (Local_Ms, Peer_Ms))));
+
+   --  A zero limit disables expiry. Subtraction avoids wrapping an absolute deadline.
+   function Idle_Deadline_Reached (Last_Ms, Now_Ms, Limit_Ms : U64) return Boolean is
+     (Limit_Ms /= 0 and then Now_Ms >= Last_Ms and then Now_Ms - Last_Ms >= Limit_Ms)
+   with
+     Global => null,
+     Post => Idle_Deadline_Reached'Result =
+       (Limit_Ms /= 0 and then Last_Ms <= U64'Last - Limit_Ms
+        and then Now_Ms >= Last_Ms + Limit_Ms);
 
    --  Record a newly sent non-stream packet in-flight (or DPLPMTUD MTU probe).
    procedure On_Packet_Sent

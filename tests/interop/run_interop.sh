@@ -434,6 +434,8 @@ SERVER_PID=""
 
 # 11e. Unauthenticated/invalid packets MUST NOT extend 300ms server idle timeout
 cp "$ROOT_DIR/server.properties" "$SEC_TMP/idle.properties"
+sed -i.bak 's/^max_connections.*/max_connections = 1/' "$SEC_TMP/idle.properties"
+grep -q '^max_connections = 1$' "$SEC_TMP/idle.properties"
 sed -i.bak 's/^idle_timeout_ms.*/idle_timeout_ms = 300/' "$SEC_TMP/idle.properties"
 sed -i.bak 's/^drain_period_ms.*/drain_period_ms = 100/' "$SEC_TMP/idle.properties"
 "$SERVER_BIN" --dev-cert --config "$SEC_TMP/idle.properties" --port 4439 > "$SEC_TMP/idle_srv.log" 2>&1 &
