@@ -485,7 +485,7 @@ jobs:
 
       - name: Install CMake & OpenSSL dependencies (for Cloudflare quiche BoringSSL)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake build-essential libssl-dev pkg-config procps
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake build-essential libclang-dev libssl-dev pkg-config procps
 
       - name: Setup Go 1.24
         uses: actions/setup-go@v5

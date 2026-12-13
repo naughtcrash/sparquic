@@ -15,7 +15,7 @@ use quiche::h3::NameValue;
 use ring::rand::{SecureRandom, SystemRandom};
 
 const MAX_DATAGRAM_SIZE: usize = 1472;
-const HEALTH_JSON: &[u8; 40] = b"{\"status\":\"ok\",\"server\":\"quiche-0.23.7\"}";
+const HEALTH_JSON: &[u8; 40] = b"{\"status\":\"ok\",\"server\":\"quiche-0.30.1\"}";
 const ECHO_PREFIX: &[u8] = b"QUIC ECHO: ";
 
 static SHUTDOWN: AtomicBool = AtomicBool::new(false);
@@ -764,7 +764,7 @@ fn run_single_worker(opts: ServerOpts) {
     let mut engine = ShardEngine::new(0, 1, bind_addr, opts.clone());
     let mut rx_buf = [0u8; 65535];
     println!(
-        "Cloudflare quiche v0.23.7 listening on 127.0.0.1:{} (1 worker)",
+        "Cloudflare quiche v0.30.1 listening on 127.0.0.1:{} (1 worker)",
         opts.port
     );
 
@@ -841,7 +841,7 @@ fn run_multi_worker(opts: ServerOpts) {
     let mut engine0 = ShardEngine::new(0, n, bind_addr, opts.clone());
     let mut rx_buf = [0u8; 65535];
     println!(
-        "Cloudflare quiche v0.23.7 listening on 127.0.0.1:{} ({} workers)",
+        "Cloudflare quiche v0.30.1 listening on 127.0.0.1:{} ({} workers)",
         opts.port, n
     );
 

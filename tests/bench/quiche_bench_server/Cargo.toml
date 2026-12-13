@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-quiche = "0.23"
+quiche = "0.30.1"
 mio = { version = "1", features = ["os-poll", "net"] }
 ring = "0.17"
 libc = "0.2"
