@@ -381,7 +381,9 @@ package Sparquic.Frame is
           and then Written = 9
           and then Buf (Offset) = 16#1A#
           and then (for all I in 0 .. 7 =>
-                      Buf (Offset + 1 + I) = Challenge (Challenge'First + I)));
+                      Buf (Offset + 1 + I) = Challenge (Challenge'First + I))
+          and then (for all J in Buf'Range =>
+                      (if J < Offset or else J > Offset + 8 then Buf (J) = Buf'Old (J))));
 
    --  Encode a MAX_DATA frame (0x10 + Max_Data VarInt, RFC 9000 Section 19.9).
    procedure Encode_Max_Data
@@ -446,7 +448,9 @@ package Sparquic.Frame is
           and then Written = 9
           and then Buf (Offset) = 16#1B#
           and then (for all I in 0 .. 7 =>
-                      Buf (Offset + 1 + I) = Challenge (Challenge'First + I)));
+                      Buf (Offset + 1 + I) = Challenge (Challenge'First + I))
+          and then (for all J in Buf'Range =>
+                      (if J < Offset or else J > Offset + 8 then Buf (J) = Buf'Old (J))));
 
    --  Encode a RESET_STREAM frame (0x04, RFC 9000 Section 19.4).
    procedure Encode_Reset_Stream

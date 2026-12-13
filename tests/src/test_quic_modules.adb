@@ -177,6 +177,20 @@ package body Test_QUIC_Modules is
    begin
       Ada.Text_IO.Put_Line ("=== Suite: Sparquic.Frame (RFC 9000 Section 19) ===");
 
+      declare
+         Token : constant Byte_Array (3 .. 10) := [1, 2, 3, 4, 5, 6, 7, 8];
+         Wire  : Byte_Array (1 .. 11) := [others => 99];
+      begin
+         Encode_Path_Challenge (Token, Wire, 2, Written, Status);
+         Check ("PATH_CHALLENGE preserves both adjacent bytes",
+                Status = Ok and then Written = 9 and then Wire (2) = 16#1A#
+                and then Wire (3 .. 10) = Token and then Wire (1) = 99 and then Wire (11) = 99);
+         Encode_Path_Response (Token, Wire, 2, Written, Status);
+         Check ("PATH_RESPONSE preserves both adjacent bytes",
+                Status = Ok and then Written = 9 and then Wire (2) = 16#1B#
+                and then Wire (3 .. 10) = Token and then Wire (1) = 99 and then Wire (11) = 99);
+      end;
+
       --  1. PING frame
       Encode_Ping (Buf, 1, Written, Status);
       Decode_Frame (Buf, 1, Written, Info, Consumed, Status);

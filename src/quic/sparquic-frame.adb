@@ -532,6 +532,9 @@ package body Sparquic.Frame is
            (Buf (Offset) = 16#1A#
             and then (for all J in 0 .. I - 1 =>
                         Buf (Offset + 1 + J) = Challenge (Challenge'First + J)));
+         pragma Loop_Invariant
+           (for all J in Buf'Range =>
+              (if J < Offset or else J > Offset + 8 then Buf (J) = Buf'Loop_Entry (J)));
          Buf (Offset + 1 + I) := Challenge (Challenge'First + I);
       end loop;
       Written := 9;
@@ -608,6 +611,9 @@ package body Sparquic.Frame is
            (Buf (Offset) = 16#1B#
             and then (for all J in 0 .. I - 1 =>
                         Buf (Offset + 1 + J) = Challenge (Challenge'First + J)));
+         pragma Loop_Invariant
+           (for all J in Buf'Range =>
+              (if J < Offset or else J > Offset + 8 then Buf (J) = Buf'Loop_Entry (J)));
          Buf (Offset + 1 + I) := Challenge (Challenge'First + I);
       end loop;
       Written := 9;
